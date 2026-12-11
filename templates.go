@@ -34,7 +34,12 @@ var tmpl = template.Must(template.New("").Funcs(template.FuncMap{
 }).ParseFS(templateFS, "templates/*.html"))
 
 func render(w http.ResponseWriter, name string, data interface{}) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	// Mailbox state can change between page visits (e.g. opening a message).
+	h.Set("Cache-Control", "no-store")
+	h.Set("Pragma", "no-cache") // For older HTTP/1.0 clients.
+	h.Set("Expires", "Thu, 01 Jan 1970 00:00:00 GMT")
 	if err := tmpl.ExecuteTemplate(w, name, data); err != nil {
 		log.Printf("template %s: %v", name, err)
 	}
