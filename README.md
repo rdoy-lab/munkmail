@@ -2,6 +2,8 @@
 
 A SquirrelMail-style webmail client written in Go.
 
+![MunkMail inbox showing the folder sidebar and a mix of read and unread messages](docs/inbox.png)
+
 MunkMail is a lightweight IMAP/SMTP frontend that renders plain HTML 4.01 with table layouts, `<font>` tags and framesets so that it works in browsers as old as Internet Explorer 5. Despite the retro UI, it sends modern security headers (CSP, X-Frame-Options, etc.) for defence-in-depth on contemporary browsers.
 
 ## Features
