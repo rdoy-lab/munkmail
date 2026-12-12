@@ -261,11 +261,49 @@ func TestReadMessage(t *testing.T) {
 	}
 }
 
+func TestMessageThread(t *testing.T) {
+	client, base, _, user := setupEnvUser(t)
+	login(t, client, base)
+	if err := user.Create("Sent", nil); err != nil {
+		t.Fatal(err)
+	}
+	appendMail := func(folder, headers string) {
+		raw := "From: Friend <friend@example.org>\r\n" + headers + "\r\n\r\nReply text\r\n"
+		if _, err := user.Append(folder, literal{strings.NewReader(raw), int64(len(raw))}, &imap.AppendOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendMail("Sent", "Subject: First reply\r\nMessage-ID: <reply@example.org>\r\nIn-Reply-To: <20@example.org>")
+	appendMail("INBOX", "Subject: Another reply\r\nMessage-ID: <next@example.org>\r\nReferences: <20@example.org> <reply@example.org>")
+	appendMail("INBOX", "Subject: Acorn report 20\r\nMessage-ID: <unrelated@example.org>")
+	body := get(t, client, base+"/read?folder=INBOX&uid=20&page=2")
+	if strings.Count(body, "Reply text") != 2 || strings.Count(body, "Acorn stash number 20") != 1 {
+		t.Fatalf("expected each thread body once:\n%s", body)
+	}
+	for _, want := range []string{"Thread (3 messages)", "Acorn report 20</b> (current)", "/read?folder=Sent&uid=1&page=1", "/read?folder=INBOX&uid=21&page=2", `width="48" valign="top"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q in thread:\n%s", want, body)
+		}
+	}
+	if !strings.Contains(get(t, client, base+"/left"), "(21)") {
+		t.Fatal("thread lookup marked another message read")
+	}
+	if body := get(t, client, base+"/read?folder=INBOX&uid=22"); strings.Contains(body, "Thread (") {
+		t.Fatal("unrelated message grouped by subject")
+	}
+	if body := get(t, client, base+"/read?folder=Sent&uid=1"); !strings.Contains(body, "Thread (3 messages)") {
+		t.Fatalf("thread missing from sent reply:\n%s", body)
+	}
+}
+
 func TestComposeReplyPrefill(t *testing.T) {
 	client, base, _ := setupEnv(t)
 	login(t, client, base)
 
 	body := get(t, client, base+"/compose?folder=INBOX&uid=20&mode=reply")
+	if !strings.Contains(body, `name="reference" value="20@example.org"`) {
+		t.Fatal("reply missing parent ID")
+	}
 	if !strings.Contains(body, "Re: Acorn report 20") {
 		t.Fatalf("reply subject not prefilled:\n%s", body)
 	}
@@ -287,6 +325,7 @@ func TestSendMailAndSentCopy(t *testing.T) {
 	mw.WriteField("folder", "INBOX")
 	mw.WriteField("send_to", "friend@example.org")
 	mw.WriteField("subject", "Hello from MunkMail")
+	mw.WriteField("reference", "20@example.org")
 	mw.WriteField("body", "Stashing nuts for winter.")
 	mw.Close()
 	resp, err := client.Post(base+"/send", mw.FormDataContentType(), strings.NewReader(buf.String()))
@@ -313,6 +352,9 @@ func TestSendMailAndSentCopy(t *testing.T) {
 	}
 
 	// The Sent folder must have been created with one message.
+	if body := get(t, client, base+"/read?folder=INBOX&uid=20"); !strings.Contains(body, "Hello from MunkMail") {
+		t.Fatal("sent reply missing from original thread")
+	}
 	left := get(t, client, base+"/left")
 	if !strings.Contains(left, "Sent") {
 		t.Fatalf("Sent folder missing from folder list:\n%s", left)

@@ -61,6 +61,7 @@
 {{end}}
 </table>
 
+{{if not .Thread}}
 <table width="100%" border="0" cellspacing="0" cellpadding="10">
 <tr bgcolor="#FFFFFF">
   <td><tt><font size="2">{{nl2br .Msg.Body}}</font></tt>
@@ -69,6 +70,7 @@
 </tr>
 </table>
 
+{{end}}
 {{if .Msg.Attachments}}
 <table width="100%" border="0" cellspacing="0" cellpadding="2">
 <tr bgcolor="#DCDCDC"><td colspan="3"><font size="2"><b>Attachments:</b></font></td></tr>
@@ -81,6 +83,32 @@
 </tr>
 {{end}}
 </table>
+{{end}}
+
+{{if .Thread}}
+<table width="100%" border="0" cellspacing="0" cellpadding="3">
+<tr bgcolor="#DCDCDC"><td><font size="2"><b>Thread ({{len .Thread}} messages)</b></font></td></tr>
+</table>
+{{range .Thread}}
+<table width="100%" border="0" cellspacing="0" cellpadding="0"><tr>
+{{if .Depth}}<td width="{{mul .Depth 24}}" valign="top" align="right">&#8627;&nbsp;</td>{{end}}
+<td>
+<table width="100%" border="0" cellspacing="0" cellpadding="4">
+<tr bgcolor="{{if .Current}}#FFFFCC{{else}}#EDEDED{{end}}">
+  <td><font size="2">
+    {{if .Current}}<b>{{.Subject}}</b> (current)
+    {{else}}<a href="/read?folder={{.Folder | urlquery}}&uid={{.UID}}&page={{if eq .Folder $.Folder}}{{$.Page}}{{else}}1{{end}}">{{.Subject}}</a>{{end}}
+  </font></td>
+  <td><font size="2">{{.From}}</font></td>
+  <td align="right"><font size="2">{{.Date}}</font></td>
+</tr>
+<tr><td colspan="3"><tt><font size="2">{{nl2br .Body}}</font></tt>
+  {{if .BodyIsHTML}}<br><font size="1" color="#666666">[This message contained only HTML; it was converted to text.]</font>{{end}}
+  {{if .Partial}}<br><font size="2"><a href="/read?folder={{.Folder | urlquery}}&uid={{.UID}}&page={{if eq .Folder $.Folder}}{{$.Page}}{{else}}1{{end}}">Open full message</a></font>{{end}}
+</td></tr>
+</table>
+</td></tr></table>
+{{end}}
 {{end}}
 
 </body>

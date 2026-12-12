@@ -24,6 +24,8 @@ type Attachment struct {
 
 // ParsedMessage is the displayable form of a MIME message.
 type ParsedMessage struct {
+	MessageID   string
+	References  []string
 	From        string
 	To          string
 	Cc          string
@@ -44,6 +46,8 @@ func parseMessage(raw []byte) (*ParsedMessage, error) {
 	}
 	pm := &ParsedMessage{}
 	h := mr.Header
+	pm.MessageID, _ = h.MessageID()
+	pm.References = messageReferences(h)
 	pm.Subject, _ = h.Subject()
 	if d, err := h.Date(); err == nil && !d.IsZero() {
 		pm.Date = d.Format("Mon, January 2, 2006 3:04 pm")
@@ -193,12 +197,13 @@ func htmlToText(s string) string {
 
 // OutgoingMessage is a message composed in the web UI.
 type OutgoingMessage struct {
-	From    string
-	To      string
-	Cc      string
-	Bcc     string
-	Subject string
-	Body    string
+	References []string
+	From       string
+	To         string
+	Cc         string
+	Bcc        string
+	Subject    string
+	Body       string
 
 	AttachName string
 	AttachType string
@@ -232,6 +237,10 @@ func (m *OutgoingMessage) build() ([]byte, error) {
 	h.SetDate(time.Now())
 	h.SetSubject(m.Subject)
 	h.SetMessageID(fmt.Sprintf("%d.munkmail@%s", time.Now().UnixNano(), config.Domain))
+	if refs := m.References; len(refs) > 0 {
+		h.SetMsgIDList("References", refs)
+		h.SetMsgIDList("In-Reply-To", refs[len(refs)-1:])
+	}
 	if err := setAddrHeader(&h, "From", m.From); err != nil {
 		return nil, err
 	}

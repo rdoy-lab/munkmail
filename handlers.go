@@ -166,7 +166,7 @@ func handleRead(w http.ResponseWriter, r *http.Request, s *Session) {
 	}
 	defer c.Close()
 
-	raw, _, err := fetchRawMessage(c, folder, uid, true)
+	raw, buf, err := fetchRawMessage(c, folder, uid, true)
 	if err != nil {
 		renderError(w, backURL, fmt.Sprintf("Could not fetch message: %v", err))
 		return
@@ -180,6 +180,7 @@ func handleRead(w http.ResponseWriter, r *http.Request, s *Session) {
 		pm.Subject = "(no subject)"
 	}
 	render(w, "read.html", map[string]interface{}{
+		"Thread": messageThread(c, folder, buf, pm),
 		"Org":    config.OrgName,
 		"Folder": folder,
 		"Page":   pageOr1(page),
@@ -237,6 +238,9 @@ func prefillCompose(s *Session, folder string, uid imap.UID, mode string, data m
 	quoted := "> " + strings.ReplaceAll(strings.ReplaceAll(pm.Body, "\r\n", "\n"), "\n", "\n> ")
 	switch mode {
 	case "reply", "replyall":
+		if pm.MessageID != "" {
+			data["References"] = append(pm.References, pm.MessageID)
+		}
 		to := pm.ReplyTo
 		if to == "" {
 			to = pm.From
@@ -289,12 +293,13 @@ func handleSend(w http.ResponseWriter, r *http.Request, s *Session) {
 		folder = "INBOX"
 	}
 	msg := &OutgoingMessage{
-		From:    fromAddress(s.User),
-		To:      r.FormValue("send_to"),
-		Cc:      r.FormValue("send_to_cc"),
-		Bcc:     r.FormValue("send_to_bcc"),
-		Subject: r.FormValue("subject"),
-		Body:    r.FormValue("body"),
+		References: replyReferences(r.PostForm["reference"]),
+		From:       fromAddress(s.User),
+		To:         r.FormValue("send_to"),
+		Cc:         r.FormValue("send_to_cc"),
+		Bcc:        r.FormValue("send_to_bcc"),
+		Subject:    r.FormValue("subject"),
+		Body:       r.FormValue("body"),
 	}
 	if f, fh, err := r.FormFile("attachment"); err == nil {
 		data, err := io.ReadAll(f)
@@ -311,6 +316,7 @@ func handleSend(w http.ResponseWriter, r *http.Request, s *Session) {
 			"Org": config.OrgName, "Folder": folder, "From": msg.From,
 			"To": msg.To, "Cc": msg.Cc, "Subject": msg.Subject, "Body": msg.Body,
 			"Error": errMsg, "Token": s.CSRF,
+			"References": msg.References,
 		})
 	}
 
