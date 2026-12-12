@@ -47,8 +47,7 @@ type threadRow struct {
 	when                        time.Time
 }
 
-// Search for the root (normally present throughout References) and direct
-// replies to the open message, including clients that only send In-Reply-To.
+// Search for the root and messages referencing it.
 func threadSearch(id string) imap.SearchCriteria {
 	field := func(key string) imap.SearchCriteria {
 		return imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: key, Value: "<" + id + ">"}}}
@@ -60,17 +59,10 @@ func threadSearch(id string) imap.SearchCriteria {
 // fetchRawMessage has already selected folder. Thread lookup is best-effort:
 // a failed search must not prevent reading the selected message.
 func messageThread(c *imapclient.Client, folder string, current *imapclient.FetchMessageBuffer, pm *ParsedMessage) []threadRow {
-	root := pm.MessageID
-	if len(pm.References) > 0 {
-		root = pm.References[0]
-	}
-	if root == "" {
+	if len(pm.References) == 0 {
 		return nil
 	}
-	criteria := threadSearch(root)
-	if pm.MessageID != "" && pm.MessageID != root {
-		criteria = imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{criteria, threadSearch(pm.MessageID)}}}
-	}
+	criteria := threadSearch(pm.References[0])
 	criteria.NotFlag = []imap.Flag{imap.FlagDeleted}
 	folders := []string{folder}
 	if !strings.EqualFold(folder, "INBOX") {
@@ -133,6 +125,11 @@ func messageThread(c *imapclient.Client, folder string, current *imapclient.Fetc
 }
 
 func orderThread(rows []threadRow) []threadRow {
+	selected := slices.IndexFunc(rows, func(r threadRow) bool { return r.Current })
+	if selected < 0 {
+		return nil
+	}
+	open := rows[selected]
 	byID := make(map[string]*threadRow)
 	for i := range rows {
 		r := &rows[i]
@@ -158,20 +155,37 @@ func orderThread(rows []threadRow) []threadRow {
 	var ordered []threadRow
 	var visit func(*threadRow, int)
 	visit = func(parent *threadRow, depth int) {
-		group := children[parent]
-		sort.SliceStable(group, func(i, j int) bool { return group[i].when.Before(group[j].when) })
-		for _, r := range group {
+		for _, r := range children[parent] {
 			if !r.when.IsZero() {
 				r.Date = r.when.Format("Jan 2, 2006 3:04 pm")
 			}
-			r.Depth = min(depth, 12)
+			// Never descend into replies to the selected message, even if
+			// their dates are missing or the sender's clock is wrong.
+			if !r.Current {
+				visit(r, depth+1)
+				if !open.when.IsZero() && r.when.After(open.when) {
+					continue
+				}
+				r.Depth = min(depth, 12)
+			}
 			ordered = append(ordered, *r)
-			visit(r, depth+1)
 		}
 	}
 	visit(nil, 0)
 	if len(ordered) < 2 || !slices.ContainsFunc(ordered, func(r threadRow) bool { return r.Current }) {
 		return nil
 	}
+	// Pin the selected message first and the original last. Visiting replies
+	// before parents above preserves that order for equal or missing dates.
+	sort.SliceStable(ordered, func(i, j int) bool {
+		a, b := ordered[i], ordered[j]
+		if a.Current != b.Current {
+			return a.Current
+		}
+		if (len(a.refs) == 0) != (len(b.refs) == 0) {
+			return len(a.refs) != 0
+		}
+		return a.when.After(b.when)
+	})
 	return ordered
 }
