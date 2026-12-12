@@ -303,6 +303,35 @@ func TestMessageThread(t *testing.T) {
 	}
 }
 
+func TestThreadFollowsParentOnlyReplies(t *testing.T) {
+	client, base, _, user := setupEnvUser(t)
+	login(t, client, base)
+	for _, folder := range []string{"Sent", "Archive"} {
+		if err := user.Create(folder, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add := func(folder, id, parent string, hour int) {
+		raw := fmt.Sprintf("From: Friend <friend@example.org>\r\nSubject: %s\r\nDate: Tue, 03 Jan 2006 %02d:00:00 +0000\r\nMessage-ID: <%s@example.org>\r\nIn-Reply-To: <%s@example.org>\r\n\r\nBody of %s\r\n", id, hour, id, parent, id)
+		if _, err := user.Append(folder, literal{strings.NewReader(raw), int64(len(raw))}, &imap.AppendOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("Archive", "archived", "20", 8)
+	add("Sent", "sent", "archived", 9)
+	add("INBOX", "selected", "sent", 10)
+	add("INBOX", "later", "20", 11)
+	body := get(t, client, base+"/read?folder=INBOX&uid=21")
+	for _, want := range []string{"Thread (4 messages)", "Body of selected", "Body of sent", "Body of archived", "Acorn stash number 20"} {
+		if strings.Count(body, want) != 1 {
+			t.Fatalf("expected %q once in thread:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "Body of later") {
+		t.Fatal("newer branch included in history")
+	}
+}
+
 func TestComposeReplyPrefill(t *testing.T) {
 	client, base, _ := setupEnv(t)
 	login(t, client, base)

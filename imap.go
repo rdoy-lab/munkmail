@@ -102,6 +102,10 @@ func findSpecialFolder(c *imapclient.Client, attr imap.MailboxAttr, names ...str
 	if err != nil {
 		return ""
 	}
+	return specialFolder(list, attr, names...)
+}
+
+func specialFolder(list []*imap.ListData, attr imap.MailboxAttr, names ...string) string {
 	for _, m := range list {
 		for _, a := range m.Attrs {
 			if a == attr {

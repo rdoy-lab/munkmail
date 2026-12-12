@@ -47,10 +47,14 @@ type threadRow struct {
 	when                        time.Time
 }
 
-// Search for the root and messages referencing it.
-func threadSearch(id string) imap.SearchCriteria {
+// Balance the OR expression so long reference lists don't nest too deeply.
+func threadSearch(ids []string) imap.SearchCriteria {
+	if len(ids) > 1 {
+		mid := len(ids) / 2
+		return imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{threadSearch(ids[:mid]), threadSearch(ids[mid:])}}}
+	}
 	field := func(key string) imap.SearchCriteria {
-		return imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: key, Value: "<" + id + ">"}}}
+		return imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: key, Value: "<" + ids[0] + ">"}}}
 	}
 	replies := imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{field("References"), field("In-Reply-To")}}}
 	return imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{field("Message-ID"), replies}}}
@@ -62,15 +66,19 @@ func messageThread(c *imapclient.Client, folder string, current *imapclient.Fetc
 	if len(pm.References) == 0 {
 		return nil
 	}
-	criteria := threadSearch(pm.References[0])
-	criteria.NotFlag = []imap.Flag{imap.FlagDeleted}
 	folders := []string{folder}
 	if !strings.EqualFold(folder, "INBOX") {
 		folders = append(folders, "INBOX")
 	}
-	sent := findSpecialFolder(c, imap.MailboxAttrSent, "Sent", "Sent Items", "Sent Messages")
-	if sent != "" && !slices.Contains(folders, sent) {
-		folders = append(folders, sent)
+	list, _ := c.List("", "*", nil).Collect()
+	for _, name := range []string{
+		specialFolder(list, imap.MailboxAttrSent, "Sent", "Sent Items", "Sent Messages"),
+		specialFolder(list, imap.MailboxAttrArchive, "Archive", "Archives"),
+		specialFolder(list, imap.MailboxAttrAll, "All Mail", "[Gmail]/All Mail"),
+	} {
+		if name != "" && !slices.Contains(folders, name) {
+			folders = append(folders, name)
+		}
 	}
 	open := threadRow{Folder: folder, UID: current.UID, Current: true, Subject: pm.Subject, Body: pm.Body, BodyIsHTML: pm.BodyIsHTML,
 		From: pm.From, Date: pm.Date, id: pm.MessageID, refs: pm.References}
@@ -79,49 +87,92 @@ func messageThread(c *imapclient.Client, folder string, current *imapclient.Fetc
 		open.From = formatAddrList(current.Envelope.From)
 	}
 	rows := []threadRow{open}
+	seen := make(map[string]map[imap.UID]bool)
 	for _, name := range folders {
-		if name != folder {
-			if _, err := c.Select(name, &imap.SelectOptions{ReadOnly: true}).Wait(); err != nil {
+		seen[name] = make(map[imap.UID]bool)
+	}
+	seen[folder][current.UID] = true
+	// Most conversations need only the root search. Follow missing IDs from
+	// partial References or parent-only In-Reply-To chains in bounded batches.
+	known := map[string]bool{open.id: true}
+	pending := []string{pm.References[0]}
+	selected := folder
+	for round := 0; round < 16 && len(pending) > 0; round++ {
+		batch := pending[:min(8, len(pending))]
+		pending = pending[len(batch):]
+		criteria := threadSearch(batch)
+		criteria.NotFlag = []imap.Flag{imap.FlagDeleted}
+		for _, id := range batch {
+			known[id] = true
+		}
+		start := len(rows)
+		for _, name := range folders {
+			if name != selected {
+				if _, err := c.Select(name, &imap.SelectOptions{ReadOnly: true}).Wait(); err != nil {
+					selected = ""
+					continue
+				}
+				selected = name
+			}
+			rows = append(rows, fetchThreadRows(c, name, &criteria, seen[name])...)
+		}
+		for _, row := range rows[start:] {
+			known[row.id] = true
+		}
+		if round == 0 {
+			start = 0 // Include references from the open message.
+		}
+		for _, row := range rows[start:] {
+			if !open.when.IsZero() && row.when.After(open.when) {
 				continue
 			}
-		}
-		result, err := c.UIDSearch(&criteria, nil).Wait()
-		if err != nil {
-			continue
-		}
-		uids := result.AllUIDs()
-		if name == folder {
-			uids = slices.DeleteFunc(uids, func(id imap.UID) bool { return id == current.UID })
-		}
-		if len(uids) == 0 {
-			continue
-		}
-		// Bound each peek so a large attachment isn't downloaded in full.
-		section := &imap.FetchItemBodySection{Peek: true, Partial: &imap.SectionPartial{Size: 256 << 10}}
-		bufs, err := c.Fetch(imap.UIDSetNum(uids...), &imap.FetchOptions{UID: true, Envelope: true, RFC822Size: true, BodySection: []*imap.FetchItemBodySection{section}}).Collect()
-		if err != nil {
-			continue
-		}
-		for _, b := range bufs {
-			env := b.Envelope
-			if env == nil {
-				continue
+			for _, id := range row.refs {
+				if !known[id] {
+					known[id] = true
+					pending = append(pending, id)
+				}
 			}
-			row := threadRow{Folder: name, UID: b.UID,
-				id: env.MessageID, refs: env.InReplyTo, when: env.Date, From: formatAddrList(env.From), Subject: env.Subject}
-			raw := b.FindBodySection(section)
-			msg, err := parseMessage(raw)
-			row.Partial = err != nil || int64(len(raw)) < b.RFC822Size
-			if err == nil {
-				row.refs, row.Body, row.BodyIsHTML = msg.References, msg.Body, msg.BodyIsHTML
-			}
-			if row.Subject == "" {
-				row.Subject = "(no subject)"
-			}
-			rows = append(rows, row)
 		}
 	}
 	return orderThread(rows)
+}
+
+func fetchThreadRows(c *imapclient.Client, name string, criteria *imap.SearchCriteria, seen map[imap.UID]bool) []threadRow {
+	var rows []threadRow
+	result, err := c.UIDSearch(criteria, nil).Wait()
+	if err != nil {
+		return nil
+	}
+	uids := slices.DeleteFunc(result.AllUIDs(), func(id imap.UID) bool { return seen[id] })
+	if len(uids) == 0 {
+		return nil
+	}
+	// Bound each peek so a large attachment isn't downloaded in full.
+	section := &imap.FetchItemBodySection{Peek: true, Partial: &imap.SectionPartial{Size: 256 << 10}}
+	bufs, err := c.Fetch(imap.UIDSetNum(uids...), &imap.FetchOptions{UID: true, Envelope: true, RFC822Size: true, BodySection: []*imap.FetchItemBodySection{section}}).Collect()
+	if err != nil {
+		return nil
+	}
+	for _, b := range bufs {
+		seen[b.UID] = true
+		env := b.Envelope
+		if env == nil {
+			continue
+		}
+		row := threadRow{Folder: name, UID: b.UID,
+			id: env.MessageID, refs: env.InReplyTo, when: env.Date, From: formatAddrList(env.From), Subject: env.Subject}
+		raw := b.FindBodySection(section)
+		msg, err := parseMessage(raw)
+		row.Partial = err != nil || int64(len(raw)) < b.RFC822Size
+		if err == nil {
+			row.refs, row.Body, row.BodyIsHTML = msg.References, msg.Body, msg.BodyIsHTML
+		}
+		if row.Subject == "" {
+			row.Subject = "(no subject)"
+		}
+		rows = append(rows, row)
+	}
+	return rows
 }
 
 func orderThread(rows []threadRow) []threadRow {
