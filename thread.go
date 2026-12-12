@@ -204,25 +204,34 @@ func orderThread(rows []threadRow) []threadRow {
 		children[parent] = append(children[parent], r)
 	}
 	var ordered []threadRow
-	var visit func(*threadRow, int)
-	visit = func(parent *threadRow, depth int) {
+	// In newest-first history, indent the shared parent only at visible
+	// forks. A single reply and its parent stay aligned.
+	var visit func(*threadRow) int
+	visit = func(parent *threadRow) int {
+		depth, visible := 0, 0
 		for _, r := range children[parent] {
 			if !r.when.IsZero() {
 				r.Date = r.when.Format("Jan 2, 2006 3:04 pm")
 			}
 			// Never descend into replies to the selected message, even if
 			// their dates are missing or the sender's clock is wrong.
+			r.Depth = 0
 			if !r.Current {
-				visit(r, depth+1)
+				r.Depth = visit(r)
 				if !open.when.IsZero() && r.when.After(open.when) {
 					continue
 				}
-				r.Depth = min(depth, 12)
 			}
+			visible++
+			depth = max(depth, r.Depth)
 			ordered = append(ordered, *r)
 		}
+		if visible > 1 {
+			depth++
+		}
+		return min(depth, 12)
 	}
-	visit(nil, 0)
+	visit(nil)
 	if len(ordered) < 2 || !slices.ContainsFunc(ordered, func(r threadRow) bool { return r.Current }) {
 		return nil
 	}

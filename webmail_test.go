@@ -280,7 +280,10 @@ func TestMessageThread(t *testing.T) {
 	if strings.Count(body, "Reply text") != 2 || strings.Count(body, "Acorn stash number 20") != 1 {
 		t.Fatalf("expected each thread body once:\n%s", body)
 	}
-	for _, want := range []string{"Thread (3 messages)", "Another reply</b> (current)", "/read?folder=Sent&uid=1&page=1", "/read?folder=INBOX&uid=20&page=2", `width="24" valign="top"`} {
+	if strings.Contains(body, "&#8627;") {
+		t.Fatal("direct replies should stay aligned")
+	}
+	for _, want := range []string{"Thread (3 messages)", "Another reply</b> (current)", "/read?folder=Sent&uid=1&page=1", "/read?folder=INBOX&uid=20&page=2"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q in thread:\n%s", want, body)
 		}
@@ -295,6 +298,10 @@ func TestMessageThread(t *testing.T) {
 		t.Fatal("unrelated message grouped by subject")
 	}
 	appendMail("INBOX", "Subject: Later branch\r\nDate: Tue, 03 Jan 2006 12:00:00 +0000\r\nMessage-ID: <later@example.org>\r\nIn-Reply-To: <20@example.org>")
+	body = get(t, client, base+"/read?folder=INBOX&uid=23")
+	if strings.Count(body, "&#8627;") != 1 || strings.Index(body, "&#8627;") < strings.Index(body, "First reply") || strings.Index(body, "&#8627;") > strings.Index(body, "Acorn report 20") {
+		t.Fatal("only the shared original should be indented at the fork")
+	}
 	if body := get(t, client, base+"/read?folder=Sent&uid=1"); !strings.Contains(body, "Thread (2 messages)") || !strings.Contains(body, "Acorn report 20") || strings.Contains(body, "Another reply") || strings.Contains(body, "Later branch") {
 		t.Fatalf("expected only selected reply and original:\n%s", body)
 	}
