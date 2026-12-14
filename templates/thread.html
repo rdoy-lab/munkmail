@@ -1,0 +1,44 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html>
+<head><title>{{.Org}} - Thread: {{.Msg.Subject}}</title></head>
+<body bgcolor="#FFFFFF" text="#000000" link="#0000CC" vlink="#0000CC" alink="#0000CC">
+<table width="100%" border="0" cellspacing="0" cellpadding="3">
+<tr bgcolor="#DCDCDC">
+  <td><font size="2"><b>Current Folder: {{.Folder}}</b></font></td>
+  <td align="right"><font size="2"><a href="/logout" target="_top"><b>Sign Out</b></a></font></td>
+</tr>
+<tr bgcolor="#ABABAB"><td colspan="2"><font size="2">
+  <a href="/read?folder={{.Folder | urlquery}}&uid={{.UID}}&page={{.Page}}"><b>&laquo; Back to Message</b></a> |
+  <a href="/right?folder={{.Folder | urlquery}}&page={{.Page}}"><b>Message List</b></a>
+</font></td></tr>
+</table>
+{{if .Thread}}
+<table width="100%" border="0" cellspacing="0" cellpadding="3">
+<tr bgcolor="#DCDCDC"><td><font size="2"><b>Thread ({{len .Thread}} messages)</b></font></td></tr>
+</table>
+{{range .Thread}}
+<table width="100%" border="0" cellspacing="0" cellpadding="0"><tr>
+{{if .Depth}}<td width="{{mul .Depth 24}}" valign="top" align="right">&#8627;&nbsp;</td>{{end}}
+<td>
+<table width="100%" border="0" cellspacing="0" cellpadding="4">
+<tr bgcolor="{{if .Current}}#FFFFCC{{else}}#EDEDED{{end}}">
+  <td><font size="2">
+    {{if .Current}}<b>{{.Subject}}</b> (current)
+    {{else}}<a href="/read?folder={{.Folder | urlquery}}&uid={{.UID}}&page={{if eq .Folder $.Folder}}{{$.Page}}{{else}}1{{end}}">{{.Subject}}</a>{{end}}
+  </font></td>
+  <td><font size="2">{{.From}}</font></td>
+  <td align="right"><font size="2">{{.Date}}</font></td>
+</tr>
+<tr><td colspan="3"><tt><font size="2">{{nl2br .Body}}</font></tt>
+  {{if .BodyIsHTML}}<br><font size="1" color="#666666">[This message contained only HTML; it was converted to text.]</font>{{end}}
+  {{if .Partial}}<br><font size="2"><a href="/read?folder={{.Folder | urlquery}}&uid={{.UID}}&page={{if eq .Folder $.Folder}}{{$.Page}}{{else}}1{{end}}">Open full message</a></font>{{end}}
+</td></tr>
+</table>
+</td></tr></table>
+{{end}}
+{{else}}
+<p>No earlier messages found for this conversation.</p>
+{{end}}
+
+</body>
+</html>

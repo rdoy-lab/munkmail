@@ -48,6 +48,7 @@ func newMux() http.Handler {
 	mux.HandleFunc("/left", requireAuth(handleLeft))
 	mux.HandleFunc("/right", requireAuth(handleRight))
 	mux.HandleFunc("/read", requireAuth(handleRead))
+	mux.HandleFunc("/thread", requireAuth(handleThread))
 	mux.HandleFunc("/compose", requireAuth(handleCompose))
 	mux.HandleFunc("/send", requireAuth(handleSend))
 	mux.HandleFunc("/action", requireAuth(handleAction))

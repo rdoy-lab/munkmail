@@ -150,6 +150,14 @@ func handleRight(w http.ResponseWriter, r *http.Request, s *Session) {
 }
 
 func handleRead(w http.ResponseWriter, r *http.Request, s *Session) {
+	showMessage(w, r, s, false)
+}
+
+func handleThread(w http.ResponseWriter, r *http.Request, s *Session) {
+	showMessage(w, r, s, true)
+}
+
+func showMessage(w http.ResponseWriter, r *http.Request, s *Session, thread bool) {
 	folder := r.FormValue("folder")
 	page := r.FormValue("page")
 	uid, err := parseUID(r.FormValue("uid"))
@@ -166,7 +174,7 @@ func handleRead(w http.ResponseWriter, r *http.Request, s *Session) {
 	}
 	defer c.Close()
 
-	raw, buf, err := fetchRawMessage(c, folder, uid, true)
+	raw, buf, err := fetchRawMessage(c, folder, uid, !thread)
 	if err != nil {
 		renderError(w, backURL, fmt.Sprintf("Could not fetch message: %v", err))
 		return
@@ -179,15 +187,20 @@ func handleRead(w http.ResponseWriter, r *http.Request, s *Session) {
 	if pm.Subject == "" {
 		pm.Subject = "(no subject)"
 	}
-	render(w, "read.html", map[string]interface{}{
-		"Thread": messageThread(c, folder, buf, pm),
+	data := map[string]interface{}{
 		"Org":    config.OrgName,
 		"Folder": folder,
 		"Page":   pageOr1(page),
 		"UID":    uint32(uid),
 		"Msg":    pm,
 		"Token":  s.CSRF,
-	})
+	}
+	if thread {
+		data["Thread"] = messageThread(c, folder, buf, pm)
+		render(w, "thread.html", data)
+		return
+	}
+	render(w, "read.html", data)
 }
 
 func handleCompose(w http.ResponseWriter, r *http.Request, s *Session) {

@@ -204,48 +204,37 @@ func orderThread(rows []threadRow) []threadRow {
 		children[parent] = append(children[parent], r)
 	}
 	var ordered []threadRow
-	// In newest-first history, indent the shared parent only at visible
-	// forks. A single reply and its parent stay aligned.
-	var visit func(*threadRow) int
-	visit = func(parent *threadRow) int {
-		depth, visible := 0, 0
-		for _, r := range children[parent] {
+	// Show each parent before its replies. Only visible forks add indentation.
+	var visit func(*threadRow, int)
+	visit = func(parent *threadRow, depth int) {
+		group := slices.DeleteFunc(children[parent], func(r *threadRow) bool {
+			return !open.when.IsZero() && r.when.After(open.when)
+		})
+		sort.SliceStable(group, func(i, j int) bool {
+			if parent == nil && (len(group[i].refs) == 0) != (len(group[j].refs) == 0) {
+				return len(group[i].refs) == 0
+			}
+			return group[i].when.Before(group[j].when)
+		})
+		if parent != nil && len(group) > 1 {
+			depth = min(depth+1, 12)
+		}
+		for _, r := range group {
 			if !r.when.IsZero() {
 				r.Date = r.when.Format("Jan 2, 2006 3:04 pm")
 			}
 			// Never descend into replies to the selected message, even if
 			// their dates are missing or the sender's clock is wrong.
-			r.Depth = 0
-			if !r.Current {
-				r.Depth = visit(r)
-				if !open.when.IsZero() && r.when.After(open.when) {
-					continue
-				}
-			}
-			visible++
-			depth = max(depth, r.Depth)
+			r.Depth = depth
 			ordered = append(ordered, *r)
+			if !r.Current {
+				visit(r, depth)
+			}
 		}
-		if visible > 1 {
-			depth++
-		}
-		return min(depth, 12)
 	}
-	visit(nil)
+	visit(nil, 0)
 	if len(ordered) < 2 || !slices.ContainsFunc(ordered, func(r threadRow) bool { return r.Current }) {
 		return nil
 	}
-	// Pin the selected message first and the original last. Visiting replies
-	// before parents above preserves that order for equal or missing dates.
-	sort.SliceStable(ordered, func(i, j int) bool {
-		a, b := ordered[i], ordered[j]
-		if a.Current != b.Current {
-			return a.Current
-		}
-		if (len(a.refs) == 0) != (len(b.refs) == 0) {
-			return len(a.refs) != 0
-		}
-		return a.when.After(b.when)
-	})
 	return ordered
 }
