@@ -28,7 +28,7 @@
     </form>
   </td>
   <td align="right"><font size="2">
-    {{if .Msg.References}}<a href="/thread?folder={{.Folder | urlquery}}&uid={{.UID}}&page={{.Page}}"><b>View Thread</b></a> |{{end}}
+    {{if .Msg.References}}<a href="/thread?folder={{.Folder | urlquery}}&uid={{.UID}}&page={{.Page}}#current-message"><b>View Thread</b></a> |{{end}}
     <a href="/raw?folder={{.Folder | urlquery}}&uid={{.UID}}&page={{.Page}}"><b>View Raw</b></a> |
     <a href="/compose?folder={{.Folder | urlquery}}&uid={{.UID}}&mode=forward"><b>Forward</b></a> |
     <a href="/compose?folder={{.Folder | urlquery}}&uid={{.UID}}&mode=reply"><b>Reply</b></a> |

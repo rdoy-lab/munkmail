@@ -21,7 +21,7 @@
 {{if .Depth}}<td width="{{mul .Depth 24}}" valign="top" align="right">&#8627;&nbsp;</td>{{end}}
 <td>
 <table width="100%" border="0" cellspacing="0" cellpadding="4">
-<tr bgcolor="{{if .Current}}#FFFFCC{{else}}#EDEDED{{end}}">
+<tr{{if .Current}} id="current-message" aria-current="true"{{end}} bgcolor="{{if .Current}}#FFFFCC{{else}}#EDEDED{{end}}">
   <td><font size="2">
     {{if .Current}}<b>{{.Subject}}</b> (current)
     {{else}}<a href="/read?folder={{.Folder | urlquery}}&uid={{.UID}}&page={{if eq .Folder $.Folder}}{{$.Page}}{{else}}1{{end}}">{{.Subject}}</a>{{end}}

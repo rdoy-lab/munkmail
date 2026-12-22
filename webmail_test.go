@@ -277,7 +277,7 @@ func TestMessageThread(t *testing.T) {
 	appendMail("INBOX", "Subject: Another reply\r\nDate: Tue, 03 Jan 2006 11:00:00 +0000\r\nMessage-ID: <next@example.org>\r\nReferences: <20@example.org> <reply@example.org>")
 	appendMail("INBOX", "Subject: Acorn report 20\r\nMessage-ID: <unrelated@example.org>")
 	body := get(t, client, base+"/read?folder=INBOX&uid=21&page=2")
-	if !strings.Contains(body, `href="/thread?folder=INBOX&uid=21&page=2"`) || strings.Contains(body, "First reply") || strings.Count(body, "Reply text") != 1 {
+	if !strings.Contains(body, `href="/thread?folder=INBOX&uid=21&page=2#current-message"`) || strings.Contains(body, "First reply") || strings.Count(body, "Reply text") != 1 {
 		t.Fatalf("expected a standalone message and View Thread link:\n%s", body)
 	}
 	body = get(t, client, base+"/thread?folder=INBOX&uid=21&page=2")
@@ -287,7 +287,7 @@ func TestMessageThread(t *testing.T) {
 	if strings.Contains(body, "&#8627;") {
 		t.Fatal("direct replies should stay aligned")
 	}
-	for _, want := range []string{"Thread (3 messages)", "Another reply</b> (current)", "/read?folder=Sent&uid=1&page=1", "/read?folder=INBOX&uid=20&page=2", "/read?folder=INBOX&uid=21&page=2"} {
+	for _, want := range []string{"Thread (3 messages)", `id="current-message"`, "Another reply</b> (current)", "/read?folder=Sent&uid=1&page=1", "/read?folder=INBOX&uid=20&page=2", "/read?folder=INBOX&uid=21&page=2"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q in thread:\n%s", want, body)
 		}
